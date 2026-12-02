@@ -122,6 +122,21 @@ def prueba_combate_exige_misiones():
     ir_a(estado, GUARIDA)
     assert silencioso(main.opcion_combate, estado) is True
 
+def prueba_entrada_cerrada_no_da_traceback():
+    original = builtins.input
+    def cerrada(_=""):
+        raise EOFError
+
+    builtins.input = cerrada
+    try:
+        with redirect_stdout(io.StringIO()):
+            main.leer_opcion("Opción: ", 1, 5)
+        assert False
+    except SystemExit:
+        pass
+    finally:
+        builtins.input = original
+
 PRUEBAS = [
     prueba_grafo_generico,
     prueba_mapa_con_bloqueos,
@@ -141,7 +156,7 @@ if __name__ == "__main__":
         try:
             prueba()
             print(f"OK    {prueba.__name__}")
-        except AssertionError:
+        except Exception as e:
             fallidas += 1
             print(f"FALLA {prueba.__name__}")
     print(f"\n{len(PRUEBAS) - fallidas} de {len(PRUEBAS)} pruebas pasaron.")

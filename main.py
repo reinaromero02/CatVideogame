@@ -41,19 +41,8 @@ from estado_mundo import (
     salas_bloqueadas
 )
 from arboles import construir_arbol_misiones, misiones_disponibles
+from entradas import leer_opcion
 from misiones import revisar_misiones, mostrar_misiones
-def leer_opcion(mensaje, minimo, maximo):
-    while True:
-        texto = input(mensaje).strip()
-        try:
-            numero = int(texto)     
-        except ValueError:
-            print(f"Opcion no valida. Elige un numero del {minimo} al {maximo}.")
-            continue
-        if numero < minimo or numero > maximo:
-            print(f"Opcion no valida. Elige un numero del {minimo} al {maximo}.")
-            continue
-        return numero
 
 def crear_estado(inventario_jugador):
     """Crea la mazmorra, el grafo del mapa, el diccionario del mundo, la cola de eventos y los turnos."""
