@@ -3,6 +3,11 @@ import io
 from contextlib import redirect_stdout
 
 import main
+from inventario import usar_objeto
+import os, tempfile
+import ranking
+from combate import combate_final
+from ordenamiento import merge_sort, busqueda_binaria, busqueda_lineal
 from grafo import Grafo
 from recorridos import bfs, ruta_mas_corta, dfs, zonas_aisladas
 from estado_mundo import (
@@ -120,13 +125,13 @@ def prueba_combate_exige_misiones():
     assert silencioso(main.opcion_combate, estado) is False
     ir_a(estado, ARBOL)
     ir_a(estado, GUARIDA)
-    assert silencioso(main.opcion_combate, estado) is True
+    ranking.ARCHIVO = os.path.join(tempfile.mkdtemp(), "r.json")
+    assert con_entradas(["1"] * 80, main.opcion_combate, estado) is True
 
 def prueba_entrada_cerrada_no_da_traceback():
     original = builtins.input
     def cerrada(_=""):
         raise EOFError
-
     builtins.input = cerrada
     try:
         with redirect_stdout(io.StringIO()):
@@ -136,6 +141,70 @@ def prueba_entrada_cerrada_no_da_traceback():
         pass
     finally:
         builtins.input = original
+
+def prueba_merge_sort():
+    assert merge_sort([5, 2, 9, 1, 5, 6]) == [1, 2, 5, 5, 6, 9]
+    assert merge_sort([]) == []
+    assert merge_sort([7]) == [7]
+    assert merge_sort([3, 1, 2], descendente=True) == [3, 2, 1]
+    original = ["b", "a"]
+    merge_sort(original)
+    assert original == ["b", "a"]
+
+def prueba_busquedas():
+    ordenada = merge_sort(["varita", "espada", "bomba", "llave"])
+    assert busqueda_binaria(ordenada, "llave") == ordenada.index("llave")
+    assert busqueda_binaria(ordenada, "dragon") == -1
+    assert busqueda_binaria([], "x") == -1
+    assert busqueda_lineal(["a", "b"], "b") == 1
+    assert busqueda_lineal([], "b") == -1
+
+def prueba_ordenar_y_buscar_inventario():
+    estado = nuevo_estado()
+    silencioso(main.ordenar_inventario, estado)
+    assert estado["inventario"] == sorted(estado["inventario"], key=str.lower)
+    estado["inventario"].clear()
+    silencioso(main.ordenar_inventario, estado)
+    con_entradas([""], main.buscar_objeto, estado)
+
+def prueba_ranking_ordenado_y_archivo_danado():
+    ranking.ARCHIVO = os.path.join(tempfile.mkdtemp(), "r.json")
+    assert ranking.cargar_ranking() == []
+    for nombre, pts in [("A", 50), ("B", 90), ("C", 70), ("D", 10), ("E", 80), ("F", 60)]:
+        top = silencioso(ranking.registrar_puntaje, nombre, pts)
+    assert [r["puntos"] for r in top] == [90, 80, 70, 60, 50]
+    with open(ranking.ARCHIVO, "w") as f:
+        f.write("esto no es json")
+    assert ranking.cargar_ranking() == []
+
+def prueba_combate_puede_perderse():
+    estado = nuevo_estado()
+    estado["vida"] = 15
+    estado["inventario"].clear()
+    resultado, derrotados = con_entradas(["1"] * 80, combate_final, estado, main.leer_opcion)
+    assert resultado == "derrota" and derrotados == 0 and estado["vida"] == 0
+
+def prueba_usar_objeto_curar_y_casos_limite():
+    estado = nuevo_estado()
+    estado["inventario"].clear()
+    silencioso(main.usar_objeto_menu, estado)
+    estado["inventario"].extend(["Galleta de Atún", "Espada de Juguete"])
+    con_entradas(["1"], main.usar_objeto_menu, estado)
+    assert "Galleta de Atún" in estado["inventario"]
+    estado["vida"] = 50
+    con_entradas(["1"], main.usar_objeto_menu, estado)
+    assert estado["vida"] == 80 and "Galleta de Atún" not in estado["inventario"]
+    con_entradas(["1"], main.usar_objeto_menu, estado)
+    assert "Espada de Juguete" in estado["inventario"]
+
+def prueba_deshacer_no_resucita_objeto_gastado():
+    estado = nuevo_estado()
+    ir_a(estado, SENDERO)
+    ir_a(estado, ARROYO)
+    silencioso(main.recoger, estado)
+    silencioso(usar_objeto, estado["inventario"], "Bomba de Catnip")
+    silencioso(main.deshacer, estado)
+    assert objeto_en_sala(estado["mundo"], ARROYO) is None
 
 PRUEBAS = [
     prueba_grafo_generico,
@@ -148,6 +217,14 @@ PRUEBAS = [
     prueba_recoger_sin_objeto,
     prueba_bomba_desbloquea_y_deshacer_no_revierte_progreso,
     prueba_combate_exige_misiones,
+    prueba_entrada_cerrada_no_da_traceback,
+    prueba_merge_sort,
+    prueba_busquedas,
+    prueba_ordenar_y_buscar_inventario,
+    prueba_ranking_ordenado_y_archivo_danado,
+    prueba_combate_puede_perderse,
+    prueba_usar_objeto_curar_y_casos_limite,
+    prueba_deshacer_no_resucita_objeto_gastado,
 ]
 
 if __name__ == "__main__":
@@ -156,7 +233,7 @@ if __name__ == "__main__":
         try:
             prueba()
             print(f"OK    {prueba.__name__}")
-        except Exception as e:
+        except Exception:
             fallidas += 1
             print(f"FALLA {prueba.__name__}")
     print(f"\n{len(PRUEBAS) - fallidas} de {len(PRUEBAS)} pruebas pasaron.")

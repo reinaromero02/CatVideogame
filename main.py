@@ -40,10 +40,12 @@ from estado_mundo import (
     motivo_bloqueo,
     salas_bloqueadas
 )
-from arboles import construir_arbol_misiones, misiones_disponibles
 from entradas import leer_opcion
+from ordenamiento import merge_sort, busqueda_binaria
+from ranking import cargar_ranking, registrar_puntaje, mostrar_ranking
+from combate import combate_final, VIDA_MAXIMA
+from arboles import construir_arbol_misiones, misiones_disponibles
 from misiones import revisar_misiones, mostrar_misiones
-
 def crear_estado(inventario_jugador):
     """Crea la mazmorra, el grafo del mapa, el diccionario del mundo, la cola de eventos y los turnos."""
     raiz = generar_mazmorra(list(NOMBRES_SALAS))
@@ -65,6 +67,7 @@ def crear_estado(inventario_jugador):
         "turnos": deque(["Gato", "Esbirro", "Fantasma"]),
         "inventario": inventario_jugador,
         "misiones": construir_arbol_misiones(),
+        "vida": VIDA_MAXIMA,
     }
     revisar_misiones(estado)
     return estado
@@ -88,7 +91,7 @@ def manejar_evento(estado, evento):
 
 def mostrar_menu(estado):
     """Muestra la sala actual, el próximo evento y las opciones del menú."""
-    print(f"\nEstás en: {estado['sala']['nombre']}")
+    print(f"\nEstás en: {estado['sala']['nombre']}  |  Vida: {estado['vida']}")
     proximo = ver_siguiente_evento(estado["eventos"])
     if proximo:
         print(f"Próximo evento en la cola: {proximo['tipo']}")
@@ -153,37 +156,9 @@ def deshacer(estado):
         estado["sala"] = accion["origen"]
         print(f"Vuelves a: {accion['origen']['nombre']}")
     elif accion["tipo"] == "recoger":
-        soltar_objeto(estado["inventario"], accion["objeto"])
-        colocar_objeto(estado["mundo"], accion["sala"]["nombre"], accion["objeto"])
-def combate_final(inventario_jugador):
-    print("\nINICIO DE COMBATE EN EL BOSQUE")
-    enemigos_derrotados = 0
-    
-    # Aqui empezamos a atacar al enemigo con los jueguetes y derrotarlos
-    while enemigos_derrotados < 4:
-        enemigos_derrotados += 1
-        print(f"\n¡Combate contra enemigo {enemigos_derrotados}!")
-        
-        if "Bomba de Catnip" in inventario_jugador:
-            usar_objeto(inventario_jugador, "Bomba de Catnip")
-        elif "Espada de Juguete" in inventario_jugador:
-            usar_objeto(inventario_jugador, "Espada de Juguete")
-        else:
-            agregar_objeto(inventario_jugador, "Varita Mágica de Plumas")
-            usar_objeto(inventario_jugador, "Varita Mágica de Plumas")
-            
-        print(f"Enemigo {enemigos_derrotados} derrotado. Total derrotados: {enemigos_derrotados}")
-
-    # Si enemigos_derrotados == 4
-    print("El enemigo 4 suelta la llave, ¡es tu oportunidad!")
-    agregar_objeto(inventario_jugador, "Llave de salida")
-    mostrar_inventario(inventario_jugador)
-    
-    # Usar la llave para abrir la salida y escapar
-    print("\nEncuentras la salida del bosque encantado. ¡Usa la llave para escapar!")
-    usar_objeto(inventario_jugador, "Llave de salida")
-    print("¡Venciste al fantasma!")
-
+        # Solo vuelve a la sala si el gato todavía lo tenía (si ya lo gastó, no reaparece)
+        if soltar_objeto(estado["inventario"], accion["objeto"]):
+            colocar_objeto(estado["mundo"], accion["sala"]["nombre"], accion["objeto"])
 def mostrar_ruta(estado):
     """Usa BFS para mostrar la ruta con menos saltos hasta una sala, evitando las bloqueadas."""
     nombres = list(estado["grafo"].adyacencia)
@@ -242,11 +217,74 @@ def opcion_combate(estado):
     if "Derrotar a los 4 esbirros" not in misiones_disponibles(estado["misiones"]):
         print("Todavía no puedes enfrentar al fantasma: te faltan misiones por completar (explora el Árbol Hueco).")
         return False
-    combate_final(estado["inventario"])
-    estado["mundo"][("esbirros", "derrotados")] = 4
-    estado["mundo"][("bosque", "escapaste")] = True
+    resultado, derrotados = combate_final(estado, leer_opcion)
+    estado["mundo"][("esbirros", "derrotados")] = derrotados
+    if resultado == "victoria":
+        estado["mundo"][("bosque", "escapaste")] = True
     revisar_misiones(estado)
+    terminar_partida(estado, resultado)
     return True
+
+
+def terminar_partida(estado, resultado):
+    """Calcula el puntaje final, lo registra en el ranking (ordenado) y lo muestra."""
+    puntos = estado["mundo"].get(("puntos", "total"), 0)
+    if resultado == "victoria":
+        puntos += estado["vida"]
+    print(f"\nPuntaje final: {puntos}")
+    nombre = input("Tu nombre para el ranking: ").strip() or "Gato anónimo"
+    mostrar_ranking(registrar_puntaje(nombre, puntos))
+
+
+def ordenar_inventario(estado):
+    """Ordena el inventario alfabéticamente con merge sort."""
+    if not estado["inventario"]:
+        print("Tu mochila está vacía.")
+        return
+    estado["inventario"][:] = merge_sort(estado["inventario"], clave=str.lower)
+    mostrar_inventario(estado["inventario"])
+
+
+def buscar_objeto(estado):
+    """Ordena una copia del inventario y busca el objeto con búsqueda binaria."""
+    nombre = input("¿Qué objeto buscas? ").strip().lower()
+    if nombre == "":
+        print("Escribe el nombre de un objeto.")
+        return
+    ordenado = merge_sort([i.lower() for i in estado["inventario"]])
+    pos = busqueda_binaria(ordenado, nombre)
+    if pos == -1:
+        print(f"No tienes '{nombre}' en tu mochila.")
+    else:
+        print(f"Sí tienes '{nombre}' (posición {pos + 1} en la lista ordenada).")
+
+
+def ver_ranking(estado):
+    mostrar_ranking(cargar_ranking())
+
+
+CURAS = {"Galleta de Atún": 30, "Ratón de Juguete": 10}
+
+
+def usar_objeto_menu(estado):
+    """Permite usar un objeto desde el menú: la galleta y el ratón curan; las armas se usan en combate."""
+    inv = estado["inventario"]
+    if not inv:
+        print("Tu mochila está vacía.")
+        return
+    for i, item in enumerate(inv, start=1):
+        print(f"{i}) {item}")
+    item = inv[leer_opcion("¿Qué objeto usas? ", 1, len(inv)) - 1]
+    cura = CURAS.get(item)
+    if cura is None:
+        print(f"'{item}' se usa en combate, no se puede usar aquí.")
+        return
+    if estado["vida"] >= VIDA_MAXIMA:
+        print("Ya tienes la vida completa.")
+        return
+    usar_objeto(inv, item)
+    estado["vida"] = min(VIDA_MAXIMA, estado["vida"] + cura)
+    print(f"Recuperas {cura} de vida. Vida: {estado['vida']}")
 
 
 OPCIONES = [
@@ -260,6 +298,10 @@ OPCIONES = [
     ("Zonas alcanzables", mostrar_zonas),
     ("Estado del mundo", opcion_estado_mundo),
     ("Ver misiones", mostrar_misiones),
+    ("Usar objeto", usar_objeto_menu),
+    ("Ordenar inventario", ordenar_inventario),
+    ("Buscar objeto", buscar_objeto),
+    ("Ver ranking", ver_ranking),
     ("Combate final", opcion_combate),
 ]
 
